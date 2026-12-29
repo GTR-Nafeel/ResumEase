@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-single
+demo-public
+backend/data
+.env
+.git
+**/__pycache__

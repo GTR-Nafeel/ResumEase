@@ -1,0 +1,6 @@
+[
+  { "id": "trial", "name": "Free trial", "month": 0, "year": 0, "roles": 6, "cvs": 25, "drafts": false, "logExport": false },
+  { "id": "basic", "name": "Basic", "month": 10, "year": 100, "roles": 10, "cvs": 100, "drafts": false, "logExport": false },
+  { "id": "standard", "name": "Standard", "month": 20, "year": 200, "roles": 30, "cvs": 300, "drafts": true, "logExport": false, "best": true },
+  { "id": "premium", "name": "Premium", "month": 30, "year": 300, "roles": null, "cvs": null, "drafts": true, "logExport": true }
+]

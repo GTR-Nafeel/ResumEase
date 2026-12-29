@@ -1,0 +1,36 @@
+import { useRef, useState } from 'react'
+import { Plus, Heading2, Bold, List, ImagePlus, Trash2, ArrowLeft } from 'lucide-react'
+import { useStore, uid, go } from '../lib/store.jsx'
+import { Body, Cover, when } from '../site/Blogs.jsx'
+import { Dialog, Empty, Field, Tabs } from '../components/ui.jsx'
+
+export function Posts() {
+  const { state: all, me, update } = useStore()
+  const [del, setDel] = useState(null), state = { ...all, blogs: all.blogs.filter((b) => b.by === me.id) } // people edit their own posts
+  return <><div className="flex flex-wrap items-center gap-3 mb-6"><h1 className="text-3xl mr-auto">Blogs</h1><a className="btn btn-main" href="#post-new"><Plus size={18} />Add blog</a></div>
+    {state.blogs.length ? <div className="overflow-x-auto"><table className="table"><thead><tr><th>Title</th><th>Category</th><th>Uploaded</th><th>Comments</th><th>Actions</th></tr></thead><tbody>{[...state.blogs].sort((a, b) => b.at.localeCompare(a.at)).map((b) => <tr key={b.id}><td><a className="font-semibold hover:text-blue hover:underline" href={`#blog-${b.id}`}>{b.title}</a></td><td>{state.categories.find((c) => c.id === b.category)?.name ?? 'General'}</td><td className="whitespace-nowrap">{when(b.at)}</td><td>{state.comments.filter((c) => c.blogId === b.id).length}</td><td><div className="flex"><a className="btn btn-quiet px-3 text-blue" href={`#post-${b.id}`}>Edit</a><button className="btn btn-quiet px-3 text-soft" onClick={() => setDel(b)}>Delete</button></div></td></tr>)}</tbody></table></div> : <Empty title="No blogs yet">Write the first one.</Empty>}
+    {del && <Dialog title="Delete this blog?" onClose={() => setDel(null)}><p className="mb-5">“{del.title}” and its comments will be removed from the site.</p><button className="btn btn-pen dark:bg-tint" onClick={() => { update((s) => ({ blogs: s.blogs.filter((x) => x.id !== del.id), comments: s.comments.filter((c) => c.blogId !== del.id) }), { say: 'Blog deleted' }); setDel(null) }}>Delete blog</button></Dialog>}</>
+}
+/** Shrink a picture so it fits in browser storage. */
+const shrink = async (file) => { const bmp = await createImageBitmap(file), k = Math.min(1, 1000 / bmp.width), c = document.createElement('canvas'); c.width = bmp.width * k; c.height = bmp.height * k; c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .78) }
+export function PostEditor({ id }) {
+  const { state, me, update, setToast } = useStore()
+  const old = state.blogs.find((b) => b.id === id), area = useRef(null), pic = useRef(null)
+  const [f, setF] = useState(old ?? { title: '', summary: '', category: state.categories[0]?.id ?? '', body: '', image: '' }), [tab, setTab] = useState('write')
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const wrap = (kind) => { const t = area.current, a = t.selectionStart, b = t.selectionEnd, sel = f.body.slice(a, b), line = f.body.lastIndexOf('\n', a - 1) + 1
+    const body = kind === 'bold' ? f.body.slice(0, a) + `**${sel || 'bold text'}**` + f.body.slice(b) : f.body.slice(0, line) + (f.body.slice(line, b) || (kind === 'h' ? 'Heading' : 'Item')).split('\n').map((l) => (kind === 'h' ? '## ' : '- ') + l).join('\n') + f.body.slice(b)
+    setF({ ...f, body }); requestAnimationFrame(() => t.focus()) }
+  const saveIt = (e) => { e.preventDefault(); if (old) update((s) => ({ blogs: s.blogs.map((b) => (b.id === id ? { ...b, ...f } : b)) }), { say: 'Blog saved' }); else update((s) => ({ blogs: [...s.blogs, { ...f, id: uid(), by: me.id, at: new Date().toISOString() }] }), { say: 'Blog posted' }); go('posts') }
+  return <><a href="#posts" className="btn btn-quiet -ml-4 text-blue"><ArrowLeft size={18} />All blogs</a><h1 className="text-3xl mt-2 mb-6">{old ? 'Edit blog' : 'Add blog'}</h1><form className="grid xl:grid-cols-[1fr_320px] gap-8 items-start" onSubmit={saveIt}>
+    <div className="grid gap-4"><Field label="Title"><input required className="field text-lg!" value={f.title} onChange={set('title')} /></Field><Field label="Summary" hint="Shown on the blog card."><textarea required className="field min-h-20" value={f.summary} onChange={set('summary')} /></Field>
+      <div><div className="flex flex-wrap items-center gap-1 border-b border-line mb-3"><Tabs label="Editor" value={tab} onChange={setTab} items={[{ id: 'write', label: 'Write' }, { id: 'look', label: 'Preview' }]} />{tab === 'write' && <span className="ml-auto flex">{[['h', Heading2, 'Heading'], ['bold', Bold, 'Bold'], ['list', List, 'List']].map(([k, I, l]) => <button key={k} type="button" className="btn btn-quiet px-3" title={l} aria-label={l} onClick={() => wrap(k)}><I size={18} /></button>)}</span>}</div>{tab === 'write' ? <textarea ref={area} required aria-label="Blog text" className="field min-h-96 leading-relaxed" value={f.body} onChange={set('body')} /> : <div className="min-h-96"><Body text={f.body || 'Nothing written yet.'} /></div>}</div></div>
+    <div className="grid gap-5"><Field label="Category"><select className="field" value={f.category} onChange={set('category')}>{state.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field><div><b className="block mb-1.5">Cover picture</b><Cover b={f} className="h-40 rounded-xl mb-2" /><input ref={pic} type="file" accept="image/*" className="hidden" onChange={async (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) try { const image = await shrink(file); setF((x) => ({ ...x, image })) } catch { setToast({ text: 'That picture could not be opened. Try a JPG or PNG.' }) } }} /><div className="flex gap-2"><button type="button" className="btn btn-line" onClick={() => pic.current.click()}><ImagePlus size={18} />{f.image ? 'Change' : 'Add picture'}</button>{f.image && <button type="button" className="btn btn-quiet text-soft" onClick={() => setF({ ...f, image: '' })}>Remove</button>}</div></div><button className="btn btn-main">{old ? 'Save blog' : 'Post blog'}</button></div></form></>
+}
+export function Categories() {
+  const { state, update } = useStore()
+  const [name, setName] = useState('')
+  const used = (id) => state.blogs.filter((b) => b.category === id).length
+  return <><h1 className="text-3xl mb-6">Categories</h1><form className="flex gap-2 max-w-md mb-6" onSubmit={(e) => { e.preventDefault(); update((s) => ({ categories: [...s.categories, { id: uid(), name: name.trim() }] }), { say: `${name.trim()} added` }); setName('') }}><input required className="field" aria-label="Category name" placeholder="Category name" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn btn-main" disabled={!name.trim()}><Plus size={18} />Add category</button></form>
+    <ul className="max-w-xl">{state.categories.map((c) => <li key={c.id} className="border-t border-line py-3 flex items-center gap-3"><b className="mr-auto">{c.name}</b><span className="text-soft">{used(c.id)} {used(c.id) === 1 ? 'blog' : 'blogs'}</span><button className="btn btn-quiet px-3 text-soft" disabled={used(c.id) > 0} title={used(c.id) ? 'Move its blogs first' : 'Delete'} aria-label={`Delete ${c.name}`} onClick={() => update((s) => ({ categories: s.categories.filter((x) => x.id !== c.id) }), { say: `${c.name} deleted` })}><Trash2 size={18} /></button></li>)}</ul></>
+}

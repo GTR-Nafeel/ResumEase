@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-single
+.env
+.DS_Store
+demo-public
+__pycache__
+*.pyc
+backend/data
+.venv
+venv

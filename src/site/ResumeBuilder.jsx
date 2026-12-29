@@ -1,0 +1,49 @@
+import { useState } from 'react'
+import { Plus, Trash2, Download, ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react'
+import { useStore } from '../lib/store.jsx'
+import { emptyResume, monthText, period, resumePdf, resumeText, splitSkills, unprintable } from '../lib/resume.js'
+import { scoreResume } from '../lib/engine.js'
+import { isOpen } from '../lib/schedule.js'
+import { save } from '../lib/files.js'
+import { PageHead } from './SiteLayout.jsx'
+import { JobCard } from './Jobs.jsx'
+import { Field, cx } from '../components/ui.jsx'
+
+const STEPS = ['Personal details', 'Summary and experience', 'Education and skills']
+const COLORS = [['#0D2735', 'Navy'], ['#0B7489', 'Teal'], ['#B4501A', 'Orange'], ['#333333', 'Charcoal']]
+export default function ResumeBuilder() {
+  const { state, update, setToast } = useStore()
+  const r = state.resume
+  const [step, setStep] = useState(0), [tried, setTried] = useState(false), [busy, setBusy] = useState(false)
+  const set = (patch) => update({ resume: { ...r, ...patch } })
+  const item = (list, i, patch) => set({ [list]: r[list].map((x, n) => (n === i ? { ...x, ...patch } : x)) })
+  const bad = { name: !r.name.trim(), email: !/^\S+@\S+\.\S+$/.test(r.email), phone: !!r.phone && !/^[+\d][\d ()-]{6,}$/.test(r.phone) }
+  const text = (k, label, props = {}) => <Field label={label} hint={tried && bad[k] ? <span className="font-semibold text-[#a33413] dark:text-pink">{{ name: 'Add your name.', email: 'Enter an email like name@example.com.', phone: 'Use digits, spaces and + only.' }[k]}</span> : ''}><input className={cx('field', tried && bad[k] && 'border-orange!')} value={r[k]} onChange={(e) => set({ [k]: e.target.value })} {...props} /></Field>
+  const jump = (n) => { if (n > 0 && Object.values(bad).some(Boolean)) { setTried(true); setStep(0) } else setStep(n) }
+  const get = async () => { if (Object.values(bad).some(Boolean)) return jump(1); setBusy(true); const ok = await save(`${r.name} resume.pdf`, await resumePdf(r)); setBusy(false); setToast({ text: ok ? 'Resume saved as a PDF' : 'The download was not allowed here' }) }
+  const odd = unprintable(r), cv = resumeText(r)
+  const jobs = r.name ? state.roles.filter(isOpen).map((j) => ({ j, s: scoreResume(cv, j).score })).sort((a, b) => b.s - a.s).slice(0, 3) : []
+  return <><PageHead title="Resume builder">Fill in the steps and watch it take shape. It saves as you type.</PageHead>
+    <div className="wrap py-10 grid lg:grid-cols-2 gap-10 items-start"><section>
+      <ol className="grid grid-cols-3 gap-2 mb-6">{STEPS.map((s, i) => <li key={s}><button onClick={() => jump(i)} aria-current={step === i ? 'step' : undefined} className={cx('w-full text-left border-t-6 pt-2 font-semibold text-sm sm:text-base transition', i === step ? 'border-orange' : i < step ? 'border-teal' : 'border-line text-soft hover:border-mint')}>{i + 1}. {s}</button></li>)}</ol>
+      <form noValidate className="grid gap-4" onSubmit={(e) => { e.preventDefault(); step < 2 ? jump(step + 1) : get() }}>
+        {step === 0 && <>{text('name', 'Full name', { autoComplete: 'name' })}{text('profession', 'Profession')}<div className="grid sm:grid-cols-2 gap-4">{text('email', 'Email', { type: 'email', autoComplete: 'email' })}{text('phone', 'Phone', { type: 'tel', autoComplete: 'tel' })}</div>{text('address', 'Address')}
+          <fieldset><legend className="font-semibold mb-1.5">Colour</legend><div className="flex gap-2">{COLORS.map(([c, n]) => <label key={c} className="relative" title={n}><input type="radio" name="color" className="peer sr-only" aria-label={n} checked={r.color === c} onChange={() => set({ color: c })} /><span className="block size-11 rounded-full border-4 border-bg outline-3 outline-transparent peer-checked:outline-orange peer-focus-visible:outline-blue transition hover:scale-110" style={{ background: c }} /></label>)}</div></fieldset></>}
+        {step === 1 && <><Field label="Summary" hint="Two or three sentences on what you do and what you want."><textarea className="field min-h-24" value={r.summary} onChange={(e) => set({ summary: e.target.value })} /></Field><h2 className="text-xl">Experience</h2>
+          {r.experience.map((e, i) => <Group key={i} name={e.title || `Job ${i + 1}`} remove={() => set({ experience: r.experience.filter((_, n) => n !== i) })}><div className="grid sm:grid-cols-2 gap-3"><Field label="Job title"><input className="field" value={e.title} onChange={(v) => item('experience', i, { title: v.target.value })} /></Field><Field label="Company"><input className="field" value={e.company} onChange={(v) => item('experience', i, { company: v.target.value })} /></Field><Field label="Start"><input type="month" placeholder="YYYY-MM" className="field" value={e.from} onChange={(v) => item('experience', i, { from: v.target.value })} /></Field><Field label="End" hint="Leave empty if you still work here."><input type="month" placeholder="YYYY-MM" className="field" value={e.to} onChange={(v) => item('experience', i, { to: v.target.value })} /></Field></div><Field label="What you did" hint="One point per line. Name the skills you used."><textarea className="field min-h-28" value={e.text} onChange={(v) => item('experience', i, { text: v.target.value })} /></Field></Group>)}
+          <button type="button" className="btn btn-line" onClick={() => set({ experience: [...r.experience, emptyResume().experience[0]] })}><Plus size={18} />Add another job</button></>}
+        {step === 2 && <><h2 className="text-xl">Education</h2>{r.education.map((e, i) => <Group key={i} name={e.degree || `Education ${i + 1}`} remove={() => set({ education: r.education.filter((_, n) => n !== i) })}><div className="grid sm:grid-cols-2 gap-3"><Field label="Degree"><input className="field" value={e.degree} onChange={(v) => item('education', i, { degree: v.target.value })} /></Field><Field label="University"><input className="field" value={e.school} onChange={(v) => item('education', i, { school: v.target.value })} /></Field><Field label="Finished"><input type="month" placeholder="YYYY-MM" className="field" value={e.end} onChange={(v) => item('education', i, { end: v.target.value })} /></Field></div></Group>)}
+          <button type="button" className="btn btn-line" onClick={() => set({ education: [...r.education, emptyResume().education[0]] })}><Plus size={18} />Add education</button><Field label="Skills" hint="Separate them with commas."><textarea className="field min-h-20" value={r.skills} onChange={(e) => set({ skills: e.target.value })} /></Field></>}
+        <div className="flex flex-wrap gap-2 pt-2">{step > 0 && <button type="button" className="btn btn-line" onClick={() => setStep(step - 1)}><ArrowLeft size={18} />Previous</button>}{step < 2 && <button className="btn btn-main">Next<ArrowRight size={18} /></button>}<button type="button" className={cx('btn', step === 2 ? 'btn-main' : 'btn-line')} disabled={busy} onClick={get}><Download size={18} />{busy ? 'Preparing' : 'Download PDF'}</button><button type="button" className="btn btn-quiet text-soft ml-auto" onClick={() => { update({ resume: emptyResume() }, { say: 'Resume cleared' }); setStep(0); setTried(false) }}><RotateCcw size={18} />Start empty</button></div>
+        {odd.length > 0 && <p className="rounded-lg bg-pink text-pen px-3 py-2">The PDF can only show Latin letters. These will be missing: {odd.slice(0, 8).join(' ')}</p>}
+      </form></section>
+      <Preview r={r} /></div>
+    {jobs.length > 0 && <section className="bg-panel"><div className="wrap py-12"><h2 className="text-3xl mb-6">Jobs that fit this resume</h2><div className="grid md:grid-cols-3 gap-4">{jobs.map(({ j, s }) => <JobCard key={j.id} job={j} extra={<p><b className="text-3xl tabular-nums">{s}%</b> match{s >= j.cutoff && <span className="ml-2 rounded bg-mint text-pen px-2 py-0.5 text-sm font-semibold">Above the shortlist mark</span>}</p>} />)}</div></div></section>}</>
+}
+function Group({ name, remove, children }) { return <fieldset className="card grid gap-3"><legend className="sr-only">{name}</legend><div className="flex justify-between items-center"><b>{name}</b><button type="button" className="btn btn-quiet px-3 text-soft" aria-label={`Remove ${name}`} onClick={remove}><Trash2 size={18} /></button></div>{children}</fieldset> }
+function Preview({ r }) {
+  const H = ({ children }) => <h3 className="text-lg border-b-2 pb-1 mb-2 mt-5" style={{ color: r.color, borderColor: r.color }}>{children}</h3>
+  return <section aria-label="Preview" className="lg:sticky lg:top-24 bg-white text-[#1f2b33] shadow-xl border border-line min-h-[640px] text-[14px] leading-relaxed break-words"><div className="p-7 text-white transition-colors duration-300" style={{ background: r.color }}><p className="text-3xl font-bold leading-tight">{r.name || 'Your name'}</p><p className="text-base">{r.profession}</p><p className="text-sm mt-2">{[r.email, r.phone, r.address].filter(Boolean).join('  |  ')}</p></div><div className="px-7 pb-8">
+    {r.summary && <><H>Summary</H><p>{r.summary}</p></>}{r.experience.some((e) => e.title || e.company) && <><H>Experience</H>{r.experience.map((e, i) => (e.title || e.company) && <div key={i} className="mb-3"><b className="text-[15px]">{[e.title, e.company].filter(Boolean).join(', ')}</b><p className="text-[#5b6b75]">{period(e)}</p><ul className="list-disc pl-5">{e.text.split('\n').filter((x) => x.trim()).map((l, n) => <li key={n}>{l.replace(/^[-•*]\s*/, '')}</li>)}</ul></div>)}</>}
+    {r.education.some((e) => e.degree || e.school) && <><H>Education</H>{r.education.map((e, i) => <p key={i}>{[e.degree, e.school, monthText(e.end)].filter(Boolean).join(', ')}</p>)}</>}{r.skills.trim() && <><H>Skills</H><div className="flex flex-wrap gap-1.5">{splitSkills(r.skills).map((s, i) => <span key={i} className="rounded-full px-3 py-0.5 text-white" style={{ background: r.color }}>{s}</span>)}</div></>}</div></section>
+}
